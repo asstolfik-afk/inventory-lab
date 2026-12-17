@@ -1,0 +1,19 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam componentStyle rectangle
+title Функциональные возможности складского модуля
+package "Складской модуль" {
+    component "Справочник ингредиентов" as Stock
+    component "Состав блюд" as Recipes
+    component "Расчёт расхода" as Preview
+    component "Проведение и исправление" as Posting
+    component "Журнал списаний" as Journal
+    Recipes ..> Stock : единицы и ингредиенты
+    Preview ..> Recipes : состав на порцию
+    Preview ..> Stock : текущие остатки
+    Posting ..> Preview : проверка расхода
+    Posting ..> Stock : обновление остатка
+    Journal ..> Posting : проведённые записи
+}
+@enduml

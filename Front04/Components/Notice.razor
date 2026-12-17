@@ -1,0 +1,13 @@
+@if (Error is not null)
+{
+    <p class="result-block bad" role="alert">@Error</p>
+}
+@if (Success is not null)
+{
+    <p class="result-block good" role="status">@Success</p>
+}
+
+@code {
+    [Parameter] public string? Error { get; set; }
+    [Parameter] public string? Success { get; set; }
+}

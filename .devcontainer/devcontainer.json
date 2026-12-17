@@ -1,0 +1,10 @@
+{
+  "name": "Складской учёт",
+  "image": "mcr.microsoft.com/devcontainers/dotnet:3-10.0",
+  "forwardPorts": [5180],
+  "portsAttributes": {
+    "5179": { "label": "Внутренний API", "onAutoForward": "ignore" },
+    "5180": { "label": "Складской учёт", "onAutoForward": "notify" }
+  },
+  "postCreateCommand": "dotnet restore Inventory.slnx -m:1"
+}

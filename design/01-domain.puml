@@ -1,0 +1,30 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam classAttributeIconSize 0
+hide methods
+title Концептуальная модель склада
+class "Ингредиент" as Ingredient {
+  наименование
+  единица измерения
+  остаток и порог
+}
+class "Технологическая карта" as Card {
+  название блюда
+}
+class "Строка техкарты" as CardLine {
+  расход на порцию
+}
+class "Складское списание" as Posting {
+  число порций
+  время и примечание
+}
+class "Строка списания" as PostingLine {
+  фактический расход
+}
+Card "1" *-- "1..*" CardLine : состав
+CardLine "0..*" --> "1" Ingredient : что расходуется
+Posting "0..*" --> "1" Card : основание
+Posting "1" *-- "1..*" PostingLine : операции по остаткам
+PostingLine "0..*" --> "1" Ingredient : что списано
+@enduml

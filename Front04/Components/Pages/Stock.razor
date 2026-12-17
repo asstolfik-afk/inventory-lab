@@ -1,0 +1,163 @@
+@page "/"
+@inherits StockPage
+
+<PageHeader Title="Склад" />
+<main>
+    <Notice Error="@Error" Success="@Success" />
+    <div class="kpi-grid">
+        <div class="kpi"><span>Ингредиентов на складе</span><b>@(Loaded ? Ingredients.Count.ToString() : "—")</b></div>
+        <div class="kpi"><span>Ниже настроенного порога</span><b>@(Loaded ? Ingredients.Count(IsLow).ToString() : "—")</b></div>
+        <div class="kpi"><span>Списаний в журнале</span><b>@(Loaded ? WriteOffCount.ToString() : "—")</b></div>
+    </div>
+    <div class="split workspace-split">
+        <section class="panel">
+            <div class="panel-head"><h2>Остатки склада</h2><button class="secondary" @onclick="LoadAsync" disabled="@Busy">Обновить</button></div>
+            <div class="table-toolbar">
+                <input type="search" placeholder="Поиск ингредиента" aria-label="Поиск ингредиента" @bind="Filter" @bind:event="oninput" />
+                <button @onclick="NewIngredient" disabled="@Busy">Добавить ингредиент</button>
+            </div>
+            <div class="table-wrap">
+                <table class="stock-table">
+                    <thead><tr><th>Наименование</th><th>Остаток</th><th class="desktop-cell">Порог</th><th class="desktop-cell">Статус</th><th><span class="visually-hidden">Действия</span></th></tr></thead>
+                    <tbody>
+                    @foreach (var item in Filtered)
+                    {
+                        <tr @key="item.Id">
+                            <td>
+                                @item.Name
+                                <span class="mobile-meta">
+                                    <span class="pill @(IsLow(item) ? "low" : "")">@(IsLow(item) ? "Низкий" : "В норме")</span>
+                                    @if (item.Minimum is decimal minimum)
+                                    {
+                                        <small>Порог @minimum.ToString("0.###") @item.Unit</small>
+                                    }
+                                </span>
+                            </td>
+                            <td class="number">@item.Stock.ToString("0.###") @item.Unit</td>
+                            <td class="number desktop-cell">@(item.Minimum?.ToString("0.###") ?? "—")</td>
+                            <td class="desktop-cell"><span class="pill @(IsLow(item) ? "low" : "")">@(IsLow(item) ? "Низкий" : "В норме")</span></td>
+                            <td><button class="secondary compact" type="button" @onclick="() => OpenIngredientAsync(item.Id)" disabled="@Busy" aria-label="Открыть @item.Name">Открыть</button></td>
+                        </tr>
+                    }
+                    @if (!Filtered.Any())
+                    {
+                        <tr><td class="empty-row" colspan="5">@(!Loaded && Busy ? "Загрузка остатков…" : "Ингредиенты не найдены")</td></tr>
+                    }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="panel work-panel">
+            @if (Editor is not null)
+            {
+                <h2>@(SelectedId.HasValue ? "Карточка ингредиента" : "Новый ингредиент")</h2>
+                <EditForm Model="Editor" OnValidSubmit="SaveIngredientAsync" @key="Editor">
+                    <DataAnnotationsValidator />
+                    <fieldset disabled="@Busy">
+                        <label>Наименование<InputText @bind-Value="Editor.Name" maxlength="120" /></label>
+                        <ValidationMessage For="() => Editor.Name" />
+                        <div class="fields">
+                            <label>Остаток<InputNumber @bind-Value="Editor.Stock" min="0" step="0.001" /></label>
+                            <label>Единица<InputSelect @bind-Value="Editor.Unit">
+                                @foreach (var unit in Limits.Units)
+                                {
+                                    <option value="@unit">@unit</option>
+                                }
+                            </InputSelect></label>
+                        </div>
+                        <label>Порог остатка<InputNumber @bind-Value="Editor.Minimum" min="0" step="0.001" placeholder="Не задан" /></label>
+                        <div class="actions">
+                            <button type="submit">Сохранить</button>
+                            <button type="button" class="secondary" @onclick="CloseEditor">Закрыть</button>
+                            @if (SelectedId.HasValue)
+                            {
+                                <button type="button" class="secondary danger-action" @onclick="() => ConfirmDelete = true">Удалить</button>
+                            }
+                        </div>
+                    </fieldset>
+                </EditForm>
+                @if (ConfirmDelete)
+                {
+                    <ConfirmAction Message="Удалить ингредиент?" Confirm="DeleteIngredientAsync" Cancel="() => ConfirmDelete = false" Disabled="@Busy" />
+                }
+            }
+            else
+            {
+                <h2>Списание по техкарте</h2>
+                @if (Loaded)
+                {
+                    <WriteOffForm Recipes="Recipes" Saved="OnWriteOffAsync" />
+                }
+                else
+                {
+                    <p class="muted">@(Busy ? "Загрузка техкарт…" : "Список техкарт недоступен")</p>
+                }
+            }
+        </section>
+    </div>
+</main>
+
+@code {
+    private List<IngredientDto> Ingredients { get; set; } = [];
+    private List<RecipeDto> Recipes { get; set; } = [];
+    private string Filter { get; set; } = "";
+    private int WriteOffCount { get; set; }
+    private bool Loaded { get; set; }
+    private IngredientInput? Editor { get; set; }
+    private Guid? SelectedId { get; set; }
+    private bool ConfirmDelete { get; set; }
+    private IEnumerable<IngredientDto> Filtered => Ingredients.Where(item => item.Name.Contains(Filter.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private static bool IsLow(IngredientDto item) => item.Minimum is decimal minimum && item.Stock < minimum;
+    private Task LoadAsync() => PerformAsync(RefreshAsync);
+
+    private async Task RefreshAsync()
+    {
+        var ingredients = await Api.GetAsync<List<IngredientDto>>("ingredients");
+        var recipes = await Api.GetAsync<List<RecipeDto>>("recipes");
+        var writeOffs = await Api.GetAsync<List<WriteOffDto>>("writeoffs");
+        (Ingredients, Recipes, WriteOffCount, Loaded) = (ingredients, recipes, writeOffs.Count, true);
+    }
+
+    private void NewIngredient()
+    {
+        CloseEditor();
+        Editor = new();
+    }
+
+    private void CloseEditor() => (Editor, SelectedId, ConfirmDelete) = (null, null, false);
+
+    private Task OpenIngredientAsync(Guid id) => PerformAsync(async () =>
+    {
+        var item = await Api.GetAsync<IngredientDto>($"ingredients/{id}");
+        Editor = new() { Name = item.Name, Unit = item.Unit, Stock = item.Stock, Minimum = item.Minimum, Revision = item.Revision };
+        SelectedId = item.Id;
+        ConfirmDelete = false;
+    });
+
+    private Task SaveIngredientAsync() => PerformAsync(async () =>
+    {
+        if (SelectedId is Guid id)
+            await Api.PutAsync<IngredientDto>($"ingredients/{id}", Editor!);
+        else
+            await Api.PostAsync<IngredientDto>("ingredients", Editor!);
+        CloseEditor();
+        Success = "Ингредиент сохранён.";
+        await RefreshAsync();
+    });
+
+    private Task DeleteIngredientAsync() => PerformAsync(async () =>
+    {
+        await Api.DeleteAsync($"ingredients/{SelectedId}");
+        CloseEditor();
+        Success = "Ингредиент удалён.";
+        await RefreshAsync();
+    });
+
+    private Task OnWriteOffAsync(WriteOffDto row) => PerformAsync(async () =>
+    {
+        Success = $"Списание проведено: {row.RecipeName}, {row.Portions} порц.";
+        await RefreshAsync();
+    });
+}

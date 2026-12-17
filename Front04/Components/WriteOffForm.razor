@@ -1,0 +1,109 @@
+@inherits StockPage
+
+<Notice Error="@Error" />
+@if (Recipes.Count == 0)
+{
+    <p class="muted">Добавьте <a href="recipes">техкарту</a>, чтобы провести списание.</p>
+}
+else
+{
+    <EditForm Model="Input" OnValidSubmit="PreviewAsync">
+        <DataAnnotationsValidator />
+        <fieldset disabled="@Busy">
+            <label>Техкарта
+                <InputSelect TValue="Guid" @bind-Value="Input.RecipeId" @bind-Value:after="ClearPreview" aria-label="Техкарта">
+                    <option value="@Guid.Empty">Выберите блюдо</option>
+                    @foreach (var recipe in Recipes)
+                    {
+                        <option value="@recipe.Id">@recipe.Name</option>
+                    }
+                </InputSelect>
+            </label>
+            <label>Порций<InputNumber @bind-Value="Input.Portions" @oninput="ClearPreview" @bind-Value:after="ClearPreview" min="1" max="10000" /></label>
+            <ValidationMessage For="() => Input.Portions" />
+            <label>Примечание<InputTextArea @bind-Value="Input.Note" rows="2" maxlength="500" /></label>
+            <ValidationMessage For="() => Input.Note" />
+            <button type="submit" disabled="@(Input.RecipeId == Guid.Empty)">Подготовить черновик</button>
+        </fieldset>
+    </EditForm>
+}
+
+@if (Preview is not null)
+{
+    <div class="draft-card" aria-label="Черновик списания">
+        <strong>@Preview.RecipeName · @Preview.Portions порц.</strong>
+        <div class="table-wrap">
+            <table>
+                <thead><tr><th>Ингредиент</th><th>Расход</th><th>Будет на складе</th></tr></thead>
+                <tbody>
+                    @foreach (var item in Preview.Items)
+                    {
+                        <tr>
+                            <td>@item.IngredientName</td><td class="number">@item.Quantity.ToString("0.###") @item.Unit</td>
+                            <td class="number @(item.StockAfter < 0 || item.StockAfter > Limits.MaxQuantity ? "shortage" : null)">@item.StockAfter.ToString("0.###") @item.Unit</td>
+                        </tr>
+                    }
+                </tbody>
+            </table>
+        </div>
+        @if (!Preview.CanPost)
+        {
+            <p class="result-block bad" role="status">Проверьте выделенные остатки и скорректируйте количество порций.</p>
+        }
+        <div class="actions">
+            <button type="button" @onclick="PostAsync" disabled="@(Busy || !Preview.CanPost)">@(Id.HasValue ? "Сохранить исправление" : "Подтвердить списание")</button>
+            <button type="button" class="secondary" @onclick="ClearPreview" disabled="@Busy">Отменить черновик</button>
+        </div>
+    </div>
+}
+
+@code {
+    [Parameter, EditorRequired] public IReadOnlyList<RecipeDto> Recipes { get; set; } = [];
+    [Parameter] public WriteOffDto? Existing { get; set; }
+    [Parameter] public EventCallback<WriteOffDto> Saved { get; set; }
+
+    private WriteOffInput Input { get; set; } = new();
+    private WriteOffPreviewDto? Preview { get; set; }
+    private Guid? Id => Existing?.Id;
+
+    protected override void OnParametersSet()
+    {
+        if (Preview is not null && !Recipes.Any(r => r.Id == Input.RecipeId && r.Revision == Input.RecipeRevision))
+            ClearPreview();
+    }
+
+    protected override void OnInitialized()
+    {
+        Input = new WriteOffInput
+        {
+            RecipeId = Existing?.RecipeId ?? Guid.Empty,
+            Portions = Existing?.Portions ?? 1,
+            Note = Existing?.Note,
+            Revision = Existing?.Revision ?? 0,
+            OperationId = Id is null ? Guid.NewGuid() : null,
+        };
+    }
+
+    private void ClearPreview() => Preview = null;
+
+    private Task PreviewAsync() => PerformAsync(async () =>
+    {
+        Preview = null;
+        var recipe = Recipes.FirstOrDefault(item => item.Id == Input.RecipeId)
+            ?? throw new StockApiException("Техкарта недоступна. Выберите другую карту из списка.");
+        Input.RecipeRevision = recipe.Revision;
+        var path = Id is Guid id ? $"writeoffs/preview?id={id}" : "writeoffs/preview";
+        Preview = await Api.PostAsync<WriteOffPreviewDto>(path, Input);
+    });
+
+    private Task PostAsync() => PerformAsync(async () =>
+    {
+        var result = Id is Guid id
+            ? await Api.PutAsync<WriteOffDto>($"writeoffs/{id}", Input)
+            : await Api.PostAsync<WriteOffDto>("writeoffs", Input);
+        Preview = null;
+        if (Id is null)
+            Input = new() { OperationId = Guid.NewGuid() };
+        await Saved.InvokeAsync(result);
+    });
+}

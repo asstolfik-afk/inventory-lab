@@ -1,0 +1,9 @@
+<PageTitle>@Title · Складской учёт</PageTitle>
+<header class="topbar">
+    <h1 tabindex="-1">@Title</h1>
+    <div class="topstatus"><span class="health-dot connected" aria-hidden="true"></span>Локальный режим</div>
+</header>
+
+@code {
+    [Parameter, EditorRequired] public string Title { get; set; } = "";
+}

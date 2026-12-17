@@ -1,0 +1,32 @@
+name: Проверка проекта
+
+on:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    strategy:
+      matrix:
+        os: [ubuntu-latest, windows-latest]
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-dotnet@v5
+        with:
+          dotnet-version: 10.0.x
+      - name: Сборка
+        run: dotnet build Inventory.slnx -m:1
+      - name: Проверка операций с остатками
+        run: dotnet test Inventory.slnx --no-build -m:1
+      - name: Проверка запуска API и интерфейса
+        if: runner.os == 'Windows'
+        shell: powershell
+        run: .\start.ps1 -Check

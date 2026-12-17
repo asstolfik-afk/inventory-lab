@@ -1,0 +1,24 @@
+@startuml
+left to right direction
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+title Варианты использования
+actor "Оператор" as Operator
+rectangle "Складской учёт" {
+  usecase "Вести складской\nсправочник" as Ingredients
+  usecase "Вести техкарты" as Recipes
+  usecase "Проводить списание" as Post
+  usecase "Рассчитать расход" as Preview
+  usecase "Просматривать журнал" as Journal
+  usecase "Исправлять списание" as Edit
+  usecase "Удалять списание с\nвозвратом остатков" as Cancel
+}
+Operator -- Ingredients
+Operator -- Recipes
+Operator -- Post
+Operator -- Journal
+Operator -- Edit
+Operator -- Cancel
+Post ..> Preview : <<include>>
+Edit ..> Preview : <<include>>
+@enduml

@@ -1,0 +1,127 @@
+@page "/writeoffs"
+@inherits StockPage
+
+<PageHeader Title="Журнал списаний" />
+<main>
+    <Notice Error="@Error" Success="@Success" />
+    <div class="split workspace-split">
+        <section class="panel">
+            <div class="panel-head"><h2>Проведённые операции</h2><button class="secondary" @onclick="LoadAsync" disabled="@Busy">Обновить</button></div>
+            <div class="table-toolbar">
+                <input type="search" placeholder="Поиск по блюду" aria-label="Поиск по блюду" @bind="Filter" @bind:event="oninput" />
+                <button @onclick="NewWriteOff" disabled="@(Busy || Recipes.Count == 0)">Новое списание</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Время (мск)</th><th>Блюдо</th><th>Порций</th><th><span class="visually-hidden">Действия</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var row in Filtered)
+                        {
+                            var time = MoscowTime(row.CreatedAtUtc);
+                            <tr @key="row.Id" class="@(Selected?.Id == row.Id ? "selected-row" : null)">
+                                <td class="number journal-time"><span>@time.ToString("dd.MM.yyyy")</span> <span>@time.ToString("HH:mm")</span></td><td>@row.RecipeName</td><td>@row.Portions</td>
+                                <td><button class="secondary compact" type="button" @onclick="() => OpenWriteOffAsync(row.Id)" disabled="@Busy" aria-label="Открыть списание @row.RecipeName">Открыть</button></td>
+                            </tr>
+                        }
+                        @if (!Filtered.Any())
+                        {
+                            <tr><td class="empty-row" colspan="4">@(Busy ? "Загрузка журнала…" : "Списания не найдены")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="panel work-panel">
+            @if (Editing)
+            {
+                <div class="panel-head"><h2>@(Selected is null ? "Новое списание" : "Исправление списания")</h2><button class="secondary compact" @onclick="CloseEditor" disabled="@Busy">Закрыть</button></div>
+                @if (Selected is not null)
+                {
+                    <p class="section-sub">При исправлении прежний расход возвращается, затем списание рассчитывается по текущей техкарте.</p>
+                }
+                <WriteOffForm Recipes="Recipes" Existing="Selected" Saved="OnSavedAsync" @key="Selected?.Id" />
+            }
+            else if (Selected is not null)
+            {
+                <h2>@Selected.RecipeName</h2>
+                <p class="section-sub">@MoscowTime(Selected.CreatedAtUtc).ToString("dd.MM.yyyy HH:mm") мск · @Selected.Portions порц.</p>
+                @if (!string.IsNullOrEmpty(Selected.Note))
+                {
+                    <p class="result-block">@Selected.Note</p>
+                }
+                <div class="table-wrap details-table">
+                    <table>
+                        <thead><tr><th>Ингредиент</th><th>Списано</th></tr></thead>
+                        <tbody>
+                            @foreach (var item in Selected.Items)
+                            {
+                                <tr><td>@item.IngredientName</td><td class="number">@item.Quantity.ToString("0.###") @item.Unit</td></tr>
+                            }
+                        </tbody>
+                    </table>
+                </div>
+                <div class="actions editor-actions">
+                    <button @onclick="() => (Editing, ConfirmDelete) = (true, false)" disabled="@Busy">Исправить</button>
+                    <button class="secondary danger-action" @onclick="() => ConfirmDelete = true" disabled="@Busy">Удалить</button>
+                </div>
+                @if (ConfirmDelete)
+                {
+                    <ConfirmAction Message="Удалить списание и вернуть ингредиенты на склад?" Confirm="DeleteWriteOffAsync" Cancel="() => ConfirmDelete = false" Disabled="@Busy" />
+                }
+            }
+            else
+            {
+                <h2>Детали операции</h2>
+                <p class="muted">Выберите запись, чтобы посмотреть расход ингредиентов.</p>
+            }
+        </section>
+    </div>
+</main>
+
+@code {
+    private List<WriteOffDto> Rows { get; set; } = [];
+    private List<RecipeDto> Recipes { get; set; } = [];
+    private string Filter { get; set; } = "";
+    private bool Editing { get; set; }
+    private bool ConfirmDelete { get; set; }
+    private WriteOffDto? Selected { get; set; }
+    private IEnumerable<WriteOffDto> Filtered => Rows.Where(row => row.RecipeName.Contains(Filter.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private static DateTimeOffset MoscowTime(DateTime utc) => new DateTimeOffset(utc).ToOffset(TimeSpan.FromHours(3));
+    private Task LoadAsync() => PerformAsync(RefreshAsync);
+
+    private async Task RefreshAsync()
+    {
+        Recipes = await Api.GetAsync<List<RecipeDto>>("recipes");
+        Rows = await Api.GetAsync<List<WriteOffDto>>("writeoffs");
+        if (Selected is not null && !Editing)
+            Selected = Rows.SingleOrDefault(row => row.Id == Selected.Id);
+    }
+
+    private void NewWriteOff() => (Selected, Editing, ConfirmDelete) = (null, true, false);
+    private void CloseEditor() => (Editing, ConfirmDelete) = (false, false);
+
+    private Task OpenWriteOffAsync(Guid id) => PerformAsync(async () =>
+    {
+        Selected = await Api.GetAsync<WriteOffDto>($"writeoffs/{id}");
+        (Editing, ConfirmDelete) = (false, false);
+    });
+
+    private Task DeleteWriteOffAsync() => PerformAsync(async () =>
+    {
+        await Api.DeleteAsync($"writeoffs/{Selected!.Id}");
+        Selected = null;
+        ConfirmDelete = false;
+        Success = "Списание удалено. Ингредиенты возвращены на склад.";
+        await RefreshAsync();
+    });
+
+    private Task OnSavedAsync(WriteOffDto row) => PerformAsync(async () =>
+    {
+        Success = Selected is null ? "Списание проведено." : "Списание исправлено.";
+        Selected = row;
+        Editing = false;
+        await RefreshAsync();
+    });
+}

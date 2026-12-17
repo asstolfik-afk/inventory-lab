@@ -1,0 +1,57 @@
+@host = http://127.0.0.1:5179
+@recipeId = 00000016-0000-0000-0000-000000000000
+@recipeRevision = 1
+@operationId = c2a57aee-cf19-4e16-ba52-16817171b704
+
+### Остатки до списания — 200
+GET {{host}}/api/ingredients
+Accept: application/json
+
+### Проверка демо-техкарты «Капучино 300 мл» и её версии — 200
+GET {{host}}/api/recipes/{{recipeId}}
+Accept: application/json
+
+### Черновик на две порции — 200, canPost = true на свежей базе
+POST {{host}}/api/writeoffs/preview
+Content-Type: application/json
+
+{
+  "recipeId": "{{recipeId}}",
+  "recipeRevision": {{recipeRevision}},
+  "portions": 2
+}
+
+### Проведение списания — 201
+POST {{host}}/api/writeoffs
+Content-Type: application/json
+
+{
+  "operationId": "{{operationId}}",
+  "recipeId": "{{recipeId}}",
+  "recipeRevision": {{recipeRevision}},
+  "portions": 2,
+  "note": "Проверка из файла .http"
+}
+
+### Чтение проведённой записи — 200, portions = 2
+GET {{host}}/api/writeoffs/{{operationId}}
+Accept: application/json
+
+### Исправление на одну порцию — 200. Для повторного исправления возьмите актуальную revision из GET
+PUT {{host}}/api/writeoffs/{{operationId}}
+Content-Type: application/json
+
+{
+  "recipeId": "{{recipeId}}",
+  "recipeRevision": {{recipeRevision}},
+  "revision": 1,
+  "portions": 1,
+  "note": "Проверка исправления"
+}
+
+### Удаление тестовой записи с возвратом расхода — 204
+DELETE {{host}}/api/writeoffs/{{operationId}}
+
+### Сверка остатков с первым запросом — 200
+GET {{host}}/api/ingredients
+Accept: application/json

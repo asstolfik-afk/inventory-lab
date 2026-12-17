@@ -1,0 +1,53 @@
+@startuml
+skinparam shadowing false
+skinparam defaultFontName DejaVu Sans
+skinparam classAttributeIconSize 0
+title Классы предметной области C#
+class Ingredient {
+  Id : Guid
+  Name : string
+  NormalizedName : string
+  Unit : string
+  Stock : decimal
+  Minimum : decimal?
+  Revision : int
+  AdjustStock(difference : decimal) : void
+}
+class Recipe {
+  Id : Guid
+  Name : string
+  NormalizedName : string
+  Revision : int
+  Items : List<RecipeItem>
+}
+class RecipeItem {
+  RecipeId : Guid
+  IngredientId : Guid
+  Ingredient : Ingredient
+  Quantity : decimal
+}
+class WriteOff {
+  Id : Guid
+  RecipeId : Guid
+  Recipe : Recipe
+  RecipeName : string
+  Portions : int
+  Note : string
+  CreatedAtUtc : DateTime
+  Revision : int
+  Items : List<WriteOffItem>
+}
+class WriteOffItem {
+  WriteOffId : Guid
+  IngredientId : Guid
+  Ingredient : Ingredient
+  IngredientName : string
+  Unit : string
+  Quantity : decimal
+}
+Recipe "1" *-- "1..*" RecipeItem : Items
+RecipeItem "0..*" --> "1" Ingredient : Ingredient
+WriteOff "0..*" --> "1" Recipe : Recipe
+WriteOff "1" *-- "1..*" WriteOffItem : Items
+WriteOffItem "0..*" --> "1" Ingredient : Ingredient
+@enduml

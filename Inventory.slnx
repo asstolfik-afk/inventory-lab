@@ -1,0 +1,7 @@
+<Solution>
+  <Project Path="Api03/Api03.csproj" />
+  <Project Path="Domain01/Domain01.csproj" />
+  <Project Path="Front04/Front04.csproj" />
+  <Project Path="Infrastructure02/Infrastructure02.csproj" />
+  <Project Path="Tests05/Tests05.csproj" />
+</Solution>

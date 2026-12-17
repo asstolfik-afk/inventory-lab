@@ -1,0 +1,148 @@
+@page "/recipes"
+@inherits StockPage
+
+<PageHeader Title="Техкарты" />
+<main>
+    <Notice Error="@Error" Success="@Success" />
+    <div class="split workspace-split">
+        <section class="panel">
+            <div class="panel-head"><h2>Технологические карты</h2><button class="secondary" @onclick="LoadAsync" disabled="@Busy">Обновить</button></div>
+            <div class="table-toolbar">
+                <input type="search" placeholder="Поиск блюда" aria-label="Поиск блюда" @bind="Filter" @bind:event="oninput" />
+                <button @onclick="NewRecipe" disabled="@(Busy || Ingredients.Count == 0)">Добавить техкарту</button>
+            </div>
+            <div class="table-wrap">
+                <table>
+                    <thead><tr><th>Блюдо</th><th>Ингредиентов</th><th><span class="visually-hidden">Действия</span></th></tr></thead>
+                    <tbody>
+                        @foreach (var row in Filtered)
+                        {
+                            <tr @key="row.Id" class="@(SelectedId == row.Id ? "selected-row" : null)">
+                                <td>@row.Name</td><td>@row.Items.Count</td>
+                                <td><button class="secondary compact" type="button" @onclick="() => OpenRecipeAsync(row.Id)" disabled="@Busy" aria-label="Открыть @row.Name">Открыть</button></td>
+                            </tr>
+                        }
+                        @if (!Filtered.Any())
+                        {
+                            <tr><td class="empty-row" colspan="3">@(Busy ? "Загрузка техкарт…" : "Техкарты не найдены")</td></tr>
+                        }
+                    </tbody>
+                </table>
+            </div>
+        </section>
+        <section class="panel work-panel">
+            @if (Editor is not null)
+            {
+                <h2>@(SelectedId.HasValue ? "Состав техкарты" : "Новая техкарта")</h2>
+                <EditForm Model="Editor" OnValidSubmit="SaveRecipeAsync" @key="Editor">
+                    <DataAnnotationsValidator />
+                    <fieldset disabled="@Busy">
+                        <label>Название блюда<InputText @bind-Value="Editor.Name" maxlength="120" /></label>
+                        <ValidationMessage For="() => Editor.Name" />
+                        @foreach (var line in Editor.Items)
+                        {
+                            <div class="recipe-line" @key="line">
+                                <label>Ингредиент<InputSelect @bind-Value="line.IngredientId" aria-label="Ингредиент">
+                                    <option value="@Guid.Empty">Выберите ингредиент</option>
+                                    @foreach (var item in Ingredients)
+                                    {
+                                        <option value="@item.Id">@item.Name · @item.Unit</option>
+                                    }
+                                </InputSelect></label>
+                                <label>На порцию<InputNumber @bind-Value="line.Quantity" min="0.001" step="0.001" /></label>
+                                <button type="button" class="secondary compact" @onclick="() => Editor.Items.Remove(line)" aria-label="Убрать строку" disabled="@(Editor.Items.Count == 1)">×</button>
+                            </div>
+                        }
+                        <button type="button" class="secondary" @onclick="AddLine" disabled="@(Editor.Items.Count >= Limits.MaxRecipeItems)">Добавить строку</button>
+                        <ValidationMessage For="() => Editor.Items" />
+                        <div class="actions editor-actions">
+                            <button type="submit">Сохранить</button>
+                            <button type="button" class="secondary" @onclick="CloseEditor">Закрыть</button>
+                            @if (SelectedId.HasValue)
+                            {
+                                <button type="button" class="secondary danger-action" @onclick="() => ConfirmDelete = true">Удалить</button>
+                            }
+                        </div>
+                    </fieldset>
+                </EditForm>
+                @if (ConfirmDelete)
+                {
+                    <ConfirmAction Message="Удалить техкарту?" Confirm="DeleteRecipeAsync" Cancel="() => ConfirmDelete = false" Disabled="@Busy" />
+                }
+            }
+            else
+            {
+                <h2>Состав техкарты</h2>
+                @if (Loaded && Ingredients.Count == 0)
+                {
+                    <p class="muted">Добавьте <a href="/">ингредиенты на складе</a>, чтобы составить техкарту.</p>
+                }
+                else
+                {
+                    <p class="muted">Выберите блюдо, чтобы посмотреть или изменить расход на порцию.</p>
+                }
+            }
+        </section>
+    </div>
+</main>
+
+@code {
+    private List<IngredientDto> Ingredients { get; set; } = [];
+    private List<RecipeDto> Rows { get; set; } = [];
+    private string Filter { get; set; } = "";
+    private bool Loaded { get; set; }
+    private RecipeInput? Editor { get; set; }
+    private Guid? SelectedId { get; set; }
+    private bool ConfirmDelete { get; set; }
+    private IEnumerable<RecipeDto> Filtered => Rows.Where(row => row.Name.Contains(Filter.Trim(), StringComparison.CurrentCultureIgnoreCase));
+
+    protected override Task OnInitializedAsync() => LoadAsync();
+    private Task LoadAsync() => PerformAsync(RefreshAsync);
+
+    private async Task RefreshAsync()
+    {
+        Ingredients = await Api.GetAsync<List<IngredientDto>>("ingredients");
+        Rows = await Api.GetAsync<List<RecipeDto>>("recipes");
+        Loaded = true;
+    }
+
+    private void NewRecipe()
+    {
+        CloseEditor();
+        Editor = new() { Items = [new()] };
+    }
+
+    private void AddLine() => Editor!.Items.Add(new());
+    private void CloseEditor() => (Editor, SelectedId, ConfirmDelete) = (null, null, false);
+
+    private Task OpenRecipeAsync(Guid id) => PerformAsync(async () =>
+    {
+        var row = await Api.GetAsync<RecipeDto>($"recipes/{id}");
+        Editor = new()
+        {
+            Name = row.Name, Revision = row.Revision,
+            Items = row.Items.Select(item => new RecipeItemInput { IngredientId = item.IngredientId, Quantity = item.Quantity }).ToList(),
+        };
+        SelectedId = row.Id;
+        ConfirmDelete = false;
+    });
+
+    private Task SaveRecipeAsync() => PerformAsync(async () =>
+    {
+        if (SelectedId is Guid id)
+            await Api.PutAsync<RecipeDto>($"recipes/{id}", Editor!);
+        else
+            await Api.PostAsync<RecipeDto>("recipes", Editor!);
+        CloseEditor();
+        Success = "Техкарта сохранена.";
+        await RefreshAsync();
+    });
+
+    private Task DeleteRecipeAsync() => PerformAsync(async () =>
+    {
+        await Api.DeleteAsync($"recipes/{SelectedId}");
+        CloseEditor();
+        Success = "Техкарта удалена.";
+        await RefreshAsync();
+    });
+}
